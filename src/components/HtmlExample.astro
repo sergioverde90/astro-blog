@@ -11,13 +11,16 @@ interface Props {
 const { src, title } = Astro.props;
 ---
 
+<!-- No loading="lazy": under the ClientRouter (view transitions) the new
+	page HTML is injected into the live DOM, and Chromium sometimes never
+	triggers the lazy load for iframes inserted that way — the figure only
+	appears after a full refresh. These are core content anyway. -->
 <iframe
 	class="html-example"
 	src={src}
 	title={title}
 	width="100%"
 	scrolling="no"
-	loading="lazy"
 ></iframe>
 
 <style>
@@ -31,18 +34,39 @@ const { src, title } = Astro.props;
 <script is:inline>
 	// Same-origin iframes: sync the iframe height with its content so no
 	// scrollbar ever shows, including while the animation grows or shrinks.
-	for (const frame of document.querySelectorAll('iframe.html-example')) {
+	// Runs on first execution AND on every client-router navigation
+	// (astro:page-load), since swapped-in pages can arrive after our
+	// initial pass and the iframe load event may have already fired.
+	const observeFrame = (frame) => {
 		const sync = () => {
 			const doc = frame.contentDocument;
 			if (doc && doc.body) {
 				frame.style.height = Math.ceil(doc.body.scrollHeight) + 'px';
 			}
 		};
+		if (frame.dataset.heightSynced) {
+			sync();
+			return;
+		}
+		frame.dataset.heightSynced = '1';
 		frame.addEventListener('load', () => {
 			const doc = frame.contentDocument;
 			if (doc && doc.body) new ResizeObserver(sync).observe(doc.body);
 			sync();
 		});
 		sync();
+	};
+	const syncAll = () => {
+		for (const frame of document.querySelectorAll('iframe.html-example')) {
+			observeFrame(frame);
+		}
+	};
+	syncAll();
+	// astro:page-load fires on `document` (not window). window itself
+	// survives client-router navigations while the inline script may
+	// re-execute, so register the persistent listener only once.
+	if (!window.__htmlExampleHeightSync) {
+		window.__htmlExampleHeightSync = true;
+		document.addEventListener('astro:page-load', syncAll);
 	}
 </script>
