@@ -1,0 +1,53 @@
+---
+// Embeds a self-contained HTML example (animations, demos, etc.) from /public
+// in an isolated iframe, so its styles and scripts can't leak into (or break
+// on) the blog.
+interface Props {
+	src: string;
+	title: string;
+	height?: number;
+}
+
+const { src, title, height = 560 } = Astro.props;
+---
+
+<figure class="html-example">
+	<div class="html-example-frame" style={`height: ${height}px`}>
+		<iframe src={src} title={title} width="100%" height="100%" loading="lazy"></iframe>
+	</div>
+	<figcaption>
+		<a href={src} target="_blank" rel="noopener">Abrir el ejemplo en una pestaña nueva</a>
+	</figcaption>
+</figure>
+
+<style>
+	.html-example {
+		margin: 2em 0;
+	}
+	.html-example-frame {
+		width: 100%;
+		border: 1px solid #e5e7eb;
+		border-radius: 8px;
+		overflow: auto; /* horizontal scroll on small screens */
+		background: #f4f2ea;
+	}
+	.html-example-frame iframe {
+		display: block;
+		border: 0;
+		min-width: 640px; /* keep the figure legible; wrapper scrolls if narrower */
+	}
+	figcaption {
+		padding-top: 8px;
+		font-size: 85%;
+		font-weight: 500;
+		color: rgb(var(--gray-light));
+		text-align: right;
+	}
+	figcaption a {
+		color: var(--accent);
+		transition: all 0.2s ease;
+	}
+	figcaption a:hover {
+		color: var(--dark-accent);
+	}
+</style>

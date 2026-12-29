@@ -1,0 +1,33 @@
+---
+title: 'Filtros de Bloom y LSM-trees, explicados con animaciones'
+description: 'Dos estructuras de datos que aparecen una y otra vez en los sistemas de almacenamiento: los filtros de Bloom y las LSM-trees. En vez de una explicación puramente textual, este post las recorre con dos figuras animadas e interactivas, al estilo de los libros de texto.'
+pubDate: 'Dec 29 2026'
+---
+
+import HtmlExample from '../../components/HtmlExample.astro';
+
+Cuando uno empieza a tocar sistemas de almacenamiento reales, dos estructuras terminan apareciendo en todas partes: los **filtros de Bloom** (para no gastar IO consultando disco cuando la clave no existe) y las **LSM-trees** (el motor de escritura de casi todas las bases de datos modernas: LevelDB, RocksDB, Cassandra, HBase...).
+
+Entenderlas sobre el papel es fácil; entenderlas de verdad, hasta menos. Para eso he preparado dos figuras animadas e interactivas, al estilo de las ilustraciones de los libros de texto: puedes seguir paso a paso cómo se inserta y se consulta información en cada estructura.
+
+## Filtros de Bloom
+
+Un filtro de Bloom responde a una pregunta muy concreta: *«¿está esta clave, con total seguridad, en este conjunto?»*. Su respuesta puede ser «no, seguro que no» (y entonces te ahorras una consulta costosa) o «probablemente sí» (con una pequeña probabilidad de falso positivo). Veamos cómo se construye la estructura de bits y por qué nunca da falsos negativos.
+
+<HtmlExample
+	src="/examples/bloom-filter-simple.html"
+	title="Cómo funciona un filtro de Bloom: ejemplo animado"
+	height={560}
+/>
+
+## LSM-trees
+
+Las LSM-trees (Log-Structured Merge-trees) son la otra gran idea: en vez de escribir directamente donde vive el dato definitivo, se escribe primero en memoria y después se va volcando y fusionando por niveles hacia disco. Esto convierte las escrituras aleatorias en escrituras secuenciales, a cambio de tener que resolver las lecturas consultando varios niveles. El siguiente ejemplo anima justo ese ciclo: memtable, flush y compactación.
+
+<HtmlExample
+	src="/examples/lsm-tree-simple.html"
+	title="Cómo funciona una LSM-tree: ejemplo animado"
+	height={760}
+/>
+
+Ambas figuras son autocontenidas (no dependen más que de su propio HTML), así que si el iframe te va justo, puedes abrirlas a pantalla completa con el enlace que hay debajo de cada una.

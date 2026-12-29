@@ -1,0 +1,520 @@
+<!doctype html>
+<!--
+  LSM-TREE — the simple figure (one memtable, two flushes, one compaction)
+  A self-contained animated diagram, O'Reilly/DDIA textbook style.
+
+  To embed in an Astro/other blog post: copy this file into e.g. public/,
+  then:
+    <iframe src="/lsm-tree-simple.html" title="How an LSM-tree works"
+            width="100%" style="border:0;height:760px" loading="lazy"></iframe>
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How an LSM-Tree Works — a simple example</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400;0,500;0,600;0,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#f4f2ea;
+    --paper-hi:#fbfaf5;
+    --ink:#191713;
+    --gray:#6f6b60;
+    --hair:#c9c4b4;
+    --sans:"Libre Franklin",system-ui,sans-serif;
+    --serif:"Source Serif 4",Georgia,serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:var(--sans);font-size:14px;line-height:1.5;overflow-x:hidden;
+  }
+  /* faint paper grain */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:40;opacity:.5;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.028 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .frame{max-width:860px;margin:0 auto;padding:26px 24px 22px}
+
+  header{border-bottom:2.5px solid var(--ink);padding-bottom:12px;margin-bottom:18px}
+  .overline{
+    font-size:10.5px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:var(--gray);
+    display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  }
+  h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,3.6vw,32px);letter-spacing:-.01em;margin-top:6px}
+  .tag{font-family:var(--serif);font-style:italic;color:var(--gray);font-size:14.5px;margin-top:2px}
+  .tag b{color:var(--ink);font-weight:600}
+
+  .plate{background:var(--paper-hi);border:1.5px solid var(--ink);padding:14px 14px 12px}
+  canvas{display:block;width:100%}
+
+  .result{
+    display:flex;flex-wrap:wrap;align-items:center;gap:7px;
+    font-family:var(--mono);font-size:13px;
+    border-top:1px solid var(--hair);margin-top:8px;padding:9px 2px 2px;min-height:40px;
+  }
+  .result .lbl{color:var(--gray)}
+  .rbit{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border:1.5px solid var(--ink);background:var(--paper-hi);
+    font-weight:600;font-size:13px;
+  }
+  .rbit.wide{width:auto;padding:0 10px}
+  .rbit.on{background:var(--ink);color:var(--paper-hi)}
+  .result .thus{font-weight:600}
+
+  .caption{
+    font-family:var(--serif);font-style:italic;font-size:13.5px;
+    border-top:1px solid var(--hair);margin-top:8px;padding-top:8px;min-height:52px;
+  }
+  .caption .figno{font-style:normal;font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-right:8px}
+
+  .footnote{
+    font-family:var(--sans);font-size:11.5px;color:var(--gray);line-height:1.55;
+    border-top:1px solid var(--hair);margin-top:8px;padding-top:7px;
+  }
+  .footnote .mark{font-weight:700;color:var(--ink);margin-right:6px}
+
+  .replayrow{display:flex;align-items:center;gap:8px;margin-top:10px}
+  .stepind{
+    font-family:var(--mono);font-size:11px;color:var(--gray);letter-spacing:.1em;
+    margin-right:auto;
+  }
+  .btn{
+    font-family:var(--sans);font-weight:700;font-size:11px;letter-spacing:.12em;
+    background:var(--paper-hi);border:1.5px solid var(--ink);color:var(--ink);
+    padding:8px 14px;cursor:pointer;text-transform:uppercase;
+  }
+  .btn:hover{background:var(--ink);color:var(--paper-hi)}
+  .btn:disabled{opacity:.38;cursor:default;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="frame">
+  <header>
+    <div class="overline">
+      <span>Storage engines</span>
+      <span>A simple example</span>
+    </div>
+    <h1>How an LSM-Tree Works</h1>
+    <p class="tag">One memtable, two flushes, one compaction — and a read answered by <b>the newest copy</b>.</p>
+  </header>
+
+  <div class="plate">
+    <canvas id="cv"></canvas>
+    <div class="result" id="result"><span class="lbl">read result — appears after the last step</span></div>
+    <div class="caption" id="caption"><span class="figno">Fig.</span><span id="captionText"></span></div>
+    <div class="footnote"><span class="mark">**</span>In this example: each box is one <b>key → value</b> pair, and within a table the pairs are sorted by key. A <b>flush</b> turns the filled memtable into an immutable sorted run (an SSTable) on level 0; <b>compaction</b> merges runs onto level 1 and keeps only the newest value for each repeated key.</div>
+  </div>
+
+  <div class="replayrow">
+    <span class="stepind" id="stepInd"></span>
+    <button class="btn" id="prevBtn">◀ Prev</button>
+    <button class="btn" id="nextBtn">Next ▶</button>
+    <button class="btn" id="replayBtn">▶ Replay</button>
+  </div>
+</div>
+
+<noscript><p style="text-align:center;padding:20px">This diagram requires JavaScript.</p></noscript>
+
+<script>
+"use strict";
+/* ============================== the example ============================== */
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const C = {
+  ant5:{k:"ant",v:5}, cat3:{k:"cat",v:3}, dog8:{k:"dog",v:8}, zeb2:{k:"zeb",v:2},
+  cat9:{k:"cat",v:9}, bee4:{k:"bee",v:4}, ant7:{k:"ant",v:7},
+};
+const MEM1  = [C.ant5, C.cat3, C.dog8, C.zeb2];          // step 1: four PUTs, sorted
+const MEM2  = [C.ant5, C.cat9, C.dog8, C.zeb2];          // step 2: PUT cat=9 (update)
+const RUN_A = MEM2;                                       // step 3: flush → L0 run 1
+const MEM3  = [C.ant7, C.bee4];                           // step 4: PUT bee=4, ant=7
+const RUN_B = MEM3;                                       // step 5: flush → L0 run 2
+const RUN_M = [C.ant7, C.bee4, C.cat9, C.dog8, C.zeb2];   // step 6: compact → L1 (ant: newest wins)
+
+const cloneRun = r => r.map(c => ({k: c.k, v: c.v}));
+function stateFor(n){
+  if (n <= 0) return { mem: [], l0: [], l1: [] };
+  if (n <= 2) return { mem: cloneRun(n === 1 ? MEM1 : MEM2), l0: [], l1: [] };
+  if (n === 3) return { mem: [], l0: [cloneRun(RUN_A)], l1: [] };
+  if (n === 4) return { mem: cloneRun(MEM3), l0: [cloneRun(RUN_A)], l1: [] };
+  if (n === 5) return { mem: [], l0: [cloneRun(RUN_A), cloneRun(RUN_B)], l1: [] };
+  return { mem: [], l0: [], l1: [cloneRun(RUN_M)] };
+}
+
+/* ============================== dom / canvas ============================== */
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const captionText = document.getElementById("captionText");
+const resultEl = document.getElementById("result");
+
+const INK = "#191713", GRAY = "#6f6b60", HAIR = "#c9c4b4", PAPER_HI = "#fbfaf5";
+const sleep = ms => new Promise(r => setTimeout(r, REDUCED ? Math.min(ms, 50) : ms));
+const PAD = 14, GAP = 8, KH = 42;
+
+/* layout: query band, then three stacked panels: memtable / level 0 / level 1 */
+let dpr = 1, W = 0, H = 0, KW = 52;
+let PANEL_X = PAD, PANEL_W = 0, CELLS_X0 = 0;
+const TOP_BAND = 36, GAPZ = 52;
+let memY = 0, memH = 0, l0Y = 0, l0H = 0, l1Y = 0, l1H = 0;
+
+function layout(){
+  const w = Math.max(300, cv.parentElement.clientWidth);
+  dpr = window.devicePixelRatio || 1;
+  W = w;
+  PANEL_W = w - PAD * 2;
+  CELLS_X0 = PANEL_X + 12;
+  KW = Math.max(38, Math.min(56, Math.floor((PANEL_W - 24 - 4 * GAP) / 5)));
+
+  memH = 24 + KH + 10;
+  l0H  = 24 + 2 * KH + 10 + 10;
+  l1H  = memH;
+  memY = TOP_BAND;
+  l0Y  = memY + memH + GAPZ;
+  l1Y  = l0Y + l0H + GAPZ;
+  H = l1Y + l1H + 12;
+
+  cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+  cv.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const memCellXY  = i => ({ x: CELLS_X0 + i * (KW + GAP), y: memY + 24 });
+const l0CellXY   = (row, i) => ({ x: CELLS_X0 + i * (KW + GAP), y: l0Y + 24 + row * (KH + 10) });
+const l1CellXY   = (row, i) => ({ x: CELLS_X0 + i * (KW + GAP), y: l1Y + 24 + row * (KH + 10) });
+const l1Flat = () => L.l1.flat();
+
+new ResizeObserver(() => { if (Math.abs(cv.parentElement.clientWidth - W) > 1) layout(); }).observe(cv.parentElement);
+layout();
+
+/* ============================== drawing ============================== */
+let L = stateFor(0);              // live state: {mem:[], l0:[[]], l1:[[]]}
+const arrows = [];                // {kind, dashed, t0, dur}
+const appearFx = new Map();       // "mem:i" | "l0:r:i" | "l1:i"  →  t0
+let updateFx = null;              // {idx, oldV, t0, dur}   (memtable value swap)
+let scanFx = null;                // {t0, dur}              (read hit pulse on L1)
+
+function drawPanel(y, h, title, note){
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+  ctx.strokeRect(PANEL_X + .75, y + .75, PANEL_W - 1.5, h - 1.5);
+  ctx.fillStyle = INK;
+  ctx.font = `700 10px "Libre Franklin", sans-serif`;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.letterSpacing = "2px";
+  ctx.fillText(title, PANEL_X + 10, y + 15);
+  ctx.letterSpacing = "0px";
+  ctx.fillStyle = GRAY;
+  ctx.font = `400 10px "IBM Plex Mono", monospace`;
+  ctx.textAlign = "right";
+  ctx.fillText(note, PANEL_X + PANEL_W - 10, y + 15);
+}
+
+function drawCell(x, y, c, opt){
+  opt = opt || {};
+  const a = opt.alpha === undefined ? 1 : opt.alpha;
+  if (a <= 0) return;
+  const dy = opt.dy || 0, lw = opt.lw || 1.2;
+  ctx.globalAlpha = a;
+  ctx.fillStyle = opt.inv ? INK : PAPER_HI;
+  ctx.fillRect(x, y + dy, KW, KH);
+  ctx.strokeStyle = INK; ctx.lineWidth = lw;
+  ctx.strokeRect(x + lw/2, y + dy + lw/2, KW - lw, KH - lw);
+  ctx.fillStyle = opt.inv ? PAPER_HI : INK;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `500 12px "IBM Plex Mono", monospace`;
+  ctx.fillText(c.k, x + KW / 2, y + dy + 13);
+  ctx.strokeStyle = opt.inv ? GRAY : HAIR; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x + 4, y + dy + 24); ctx.lineTo(x + KW - 4, y + dy + 24); ctx.stroke();
+  ctx.font = `600 13px "IBM Plex Mono", monospace`;
+  ctx.fillText(String(opt.v === undefined ? c.v : opt.v), x + KW / 2, y + dy + 33);
+  ctx.globalAlpha = 1;
+}
+
+function drawRun(cells, xyFn, keyPrefix, now){
+  for (let i = 0; i < cells.length; i++){
+    const p = xyFn(i);
+    let alpha = 1, dy = 0;
+    const t0 = appearFx.get(keyPrefix + i);
+    if (t0 !== undefined){
+      const t = (now - t0) / 280;
+      if (t < 1){ alpha = Math.max(0, t); dy = (1 - t) * 6; }
+      else appearFx.delete(keyPrefix + i);
+    }
+    drawCell(p.x, p.y, cells[i], { alpha, dy });
+  }
+}
+
+function drawChip(){
+  ctx.fillStyle = INK;
+  ctx.font = `600 12px "IBM Plex Mono", monospace`;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  ctx.fillText('GET "cat"', W / 2, 16);
+  ctx.beginPath(); ctx.arc(W / 2, 26, 2, 0, 7); ctx.fill();
+}
+
+function arrowGeom(a){
+  const cxp = PANEL_X + PANEL_W / 2;
+  const seg = (x0, y0, x1, y1, bow, label) => ({
+    x0, y0, x1, y1, cx: (x0 + x1) / 2 + bow, cy: (y0 + y1) / 2, label
+  });
+  switch (a.kind){
+    case "flush1":   return seg(PANEL_X + 80,  memY + memH, PANEL_X + 80,  l0Y - 6, -12, "FLUSH");
+    case "flush2":   return seg(PANEL_X + 170, memY + memH, PANEL_X + 170, l0Y - 6,  12, "FLUSH");
+    case "compactA": return seg(PANEL_X + 80,  l0Y + l0H, cxp - 46, l1Y - 6, -14, "COMPACT");
+    case "compactB": return seg(PANEL_X + 170, l0Y + l0H, cxp + 46, l1Y - 6,  14, null);
+    case "read": {
+      const flat = l1Flat();
+      const idx = flat.findIndex(c => c.k === "cat");
+      if (idx < 0) return null;
+      const p = l1CellXY(0, idx);
+      return seg(W / 2, 28, p.x + KW / 2, p.y - 5, 22, null);
+    }
+  }
+  return null;
+}
+
+const bez = (a, c, b, t) => (1-t)*(1-t)*a + 2*(1-t)*t*c + t*t*b;
+
+function drawArrow(a, now){
+  const g = arrowGeom(a);
+  if (!g) return;
+  const t = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
+  if (t <= 0) return;
+  const e = t < .5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2) / 2;
+  ctx.fillStyle = a.dashed ? GRAY : INK;
+  ctx.beginPath(); ctx.arc(g.x0, g.y0, 2, 0, 7); ctx.fill();
+  ctx.strokeStyle = a.dashed ? GRAY : INK;
+  ctx.lineWidth = a.dashed ? 1.2 : 1.6;
+  ctx.setLineDash(a.dashed ? [5, 4] : []);
+  ctx.beginPath();
+  const STEPS = 26;
+  for (let s = 0; s <= STEPS; s++){
+    const p = Math.min(e, s / STEPS);
+    const x = bez(g.x0, g.cx, g.x1, p), y = bez(g.y0, g.cy, g.y1, p);
+    s === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (e > .92){
+    const x = bez(g.x0, g.cx, g.x1, 1), y = bez(g.y0, g.cy, g.y1, 1);
+    const px = bez(g.x0, g.cx, g.x1, .94), py = bez(g.y0, g.cy, g.y1, .94);
+    const ang = Math.atan2(y - py, x - px);
+    ctx.fillStyle = a.dashed ? GRAY : INK;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 9 * Math.cos(ang - .42), y - 9 * Math.sin(ang - .42));
+    ctx.lineTo(x - 9 * Math.cos(ang + .42), y - 9 * Math.sin(ang + .42));
+    ctx.closePath(); ctx.fill();
+  }
+  if (g.label && e > .6){
+    ctx.fillStyle = GRAY;
+    ctx.font = `600 9.5px "Libre Franklin", sans-serif`;
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.letterSpacing = "1.5px";
+    ctx.fillText(g.label, (g.x0 + g.x1) / 2 + 10, (g.y0 + g.y1) / 2);
+    ctx.letterSpacing = "0px";
+  }
+}
+
+function draw(now){
+  ctx.clearRect(0, 0, W, H);
+  ctx.textBaseline = "middle";
+
+  drawPanel(memY, memH, "MEMTABLE", "in memory · sorted");
+  drawPanel(l0Y,  l0H,  "LEVEL 0",  "disk · immutable runs");
+  drawPanel(l1Y,  l1H,  "LEVEL 1",  "disk · merged");
+
+  /* memtable cells (+ the update flash on "cat") */
+  drawRun(L.mem, memCellXY, "mem:", now);
+  if (updateFx){
+    const t = (now - updateFx.t0) / updateFx.dur;
+    if (t < 1 && L.mem[updateFx.idx] && L.mem[updateFx.idx].k === "cat"){
+      const p = memCellXY(updateFx.idx);
+      if (t < .45) drawCell(p.x, p.y, L.mem[updateFx.idx], { inv: true, v: updateFx.oldV });
+      else drawCell(p.x, p.y, L.mem[updateFx.idx], {});
+    } else updateFx = null;
+  }
+
+  /* level 0 runs */
+  L.l0.forEach((run, row) => drawRun(run, i => l0CellXY(row, i), `l0:${row}:`, now));
+
+  /* level 1 run (+ read-hit pulse) */
+  L.l1.forEach((run, row) => drawRun(run, i => l1CellXY(row, i), `l1:${row}:`, now));
+  if (scanFx){
+    const flat = l1Flat();
+    const idx = flat.findIndex(c => c.k === "cat");
+    const t = (now - scanFx.t0) / scanFx.dur;
+    if (idx >= 0 && t < 1){
+      const p = l1CellXY(0, idx);
+      drawCell(p.x, p.y, flat[idx], { lw: 1.2 + 2.4 * Math.sin(Math.min(1, t) * Math.PI) });
+    } else scanFx = null;
+  }
+
+  /* query chip + arrows */
+  if (arrows.some(a => a.kind === "read")) drawChip();
+  for (const a of arrows) drawArrow(a, now);
+
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(function tick(now){ draw(now); requestAnimationFrame(tick); });
+
+/* ============================== steps (declarative snapshots) ============================== */
+/* Every step is a full figure state. Next animates INTO a step; Prev re-renders
+   the previous snapshot instantly (no undo logic, ever). */
+const RESULT_PLACEHOLDER = `<span class="lbl">read result — appears after the last step</span>`;
+const RESULT_HTML =
+  `<span class="lbl">GET "cat"&nbsp;→&nbsp;memtable, then L0, then L1 — stop at first hit:&nbsp;</span>` +
+  `<span class="rbit wide on">cat = 9</span>` +
+  `&nbsp;<span class="lbl">in L1</span>` +
+  ` &nbsp;<span class="thus">Thus the read finds the <b>newest</b> copy — compaction already discarded the stale one.</span>`;
+
+const STEPS = [
+  { cap: `An LSM-tree begins empty. Every write will land only in the in-memory <b>memtable</b> — the disk is never touched at random.` },
+  { cap: `Four PUTs — <b>cat=3, dog=8, ant=5, zeb=2</b> — enter the memtable, which keeps its entries sorted by key.` },
+  { cap: `PUT <b>cat=9</b> — an update. The memtable just keeps the newer value; so far nothing has touched disk.` },
+  { cap: `The memtable is flushed to disk as one <b>immutable, sorted run</b> — an SSTable on level 0.` },
+  { cap: `PUT <b>bee=4</b> and <b>ant=7</b> into the fresh memtable. <b>ant</b> already exists on disk — but writes never update a file in place.` },
+  { cap: `The memtable fills and flushes again — level 0 now holds <b>two</b> sorted runs.` },
+  { cap: `<b>Compaction</b> merges the two runs into one sorted run on level 1. Where a key repeats (<b>ant</b>), only the newest value survives.` },
+  { cap: `GET <b>"cat"</b>: reads search newest-first — memtable, level 0, then level 1 — stopping at the first hit.` },
+];
+const LAST = STEPS.length - 1;
+let current = -1;
+let runToken = 0;
+
+const stepInd = document.getElementById("stepInd");
+const prevBtn = document.getElementById("prevBtn");
+const nextBtn = document.getElementById("nextBtn");
+
+function setCaptionAt(n){ captionText.innerHTML = ` ${n + 1} — ${STEPS[n].cap}`; }
+function updateUI(){
+  stepInd.textContent = `STEP ${current + 1} / ${STEPS.length}`;
+  prevBtn.disabled = current <= 0;
+  nextBtn.disabled = current >= LAST;
+}
+
+function renderInstant(n){
+  L = stateFor(n);
+  appearFx.clear(); updateFx = null; scanFx = null;
+  arrows.length = 0;
+  const done = () => ({ t0: performance.now() - 5000, dur: 430 });
+  if (n >= 3) arrows.push({ kind: "flush1", dashed: false, ...done() });
+  if (n >= 5) arrows.push({ kind: "flush2", dashed: false, ...done() });
+  if (n >= 6){
+    arrows.push({ kind: "compactA", dashed: false, ...done() });
+    arrows.push({ kind: "compactB", dashed: false, ...done() });
+  }
+  if (n >= 7) arrows.push({ kind: "read", dashed: true, ...done() });
+  resultEl.innerHTML = n >= 7 ? RESULT_HTML : RESULT_PLACEHOLDER;
+  setCaptionAt(n);
+}
+
+async function animateStep(n, my){
+  renderInstant(n - 1);
+  setCaptionAt(n);
+  const alive = () => runToken === my;
+  const D = REDUCED ? 30 : 430;
+
+  switch (n){
+    case 1: case 4: {                       /* PUTs land in the memtable, sorted */
+      const cells = n === 1 ? MEM1 : MEM3;
+      await sleep(REDUCED ? 60 : 420); if (!alive()) return;
+      cells.forEach((c, i) => setTimeout(() => {
+        if (!alive()) return;
+        L.mem.push({ k: c.k, v: c.v });
+        appearFx.set("mem:" + i, performance.now());
+      }, i * 230));
+      await sleep(cells.length * 230 + 400);
+      break;
+    }
+    case 2: {                               /* update: cat 3 → 9, with a flash */
+      if (!alive()) return;
+      L.mem = cloneRun(MEM2);
+      updateFx = { idx: 1, oldV: 3, t0: performance.now(), dur: REDUCED ? 80 : 820 };
+      await sleep(REDUCED ? 100 : 900);
+      break;
+    }
+    case 3: case 5: {                       /* flush: memtable → new L0 run */
+      const row = n === 3 ? 0 : 1;
+      const run = n === 3 ? RUN_A : RUN_B;
+      arrows.push({ kind: n === 3 ? "flush1" : "flush2", dashed: false, t0: performance.now(), dur: D });
+      await sleep(REDUCED ? 60 : 520); if (!alive()) return;
+      L.l0[row] = [];
+      run.forEach((c, i) => setTimeout(() => {
+        if (!alive()) return;
+        L.l0[row].push({ k: c.k, v: c.v });
+        appearFx.set(`l0:${row}:${i}`, performance.now());
+      }, i * 180));
+      await sleep(run.length * 180 + 320); if (!alive()) return;
+      L.mem = [];
+      break;
+    }
+    case 6: {                               /* compaction: L0 runs → merged L1 run */
+      arrows.push({ kind: "compactA", dashed: false, t0: performance.now(), dur: D });
+      arrows.push({ kind: "compactB", dashed: false, t0: performance.now(), dur: D });
+      await sleep(REDUCED ? 60 : 560); if (!alive()) return;
+      L.l1 = [[]];
+      RUN_M.forEach((c, i) => setTimeout(() => {
+        if (!alive()) return;
+        L.l1[0].push({ k: c.k, v: c.v });
+        appearFx.set("l1:0:" + i, performance.now());
+      }, i * 160));
+      await sleep(RUN_M.length * 160 + 320); if (!alive()) return;
+      L.l0 = [];
+      break;
+    }
+    case 7: {                               /* read: dashed path down to the hit */
+      arrows.push({ kind: "read", dashed: true, t0: performance.now(), dur: D });
+      await sleep(REDUCED ? 60 : 560); if (!alive()) return;
+      scanFx = { t0: performance.now(), dur: REDUCED ? 120 : 700 };
+      await sleep(REDUCED ? 150 : 760); if (!alive()) return;
+      resultEl.innerHTML = RESULT_HTML;
+      break;
+    }
+  }
+}
+
+function next(){
+  if (current >= LAST) return;
+  runToken++;                       // cancels any autoplay in flight
+  current++;
+  updateUI();
+  animateStep(current, runToken);
+}
+function prev(){
+  if (current <= 0) return;
+  runToken++;
+  current--;
+  updateUI();
+  renderInstant(current);
+}
+async function replay(){
+  const my = ++runToken;
+  current = 0; renderInstant(0); updateUI();
+  for (let s = 1; s <= LAST; s++){
+    await sleep(2600); if (runToken !== my) return;
+    current = s; updateUI();
+    await animateStep(s, my); if (runToken !== my) return;
+  }
+}
+
+prevBtn.addEventListener("click", prev);
+nextBtn.addEventListener("click", next);
+document.getElementById("replayBtn").addEventListener("click", replay);
+addEventListener("keydown", e => {
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+  if (e.key === "ArrowRight") next();
+  else if (e.key === "ArrowLeft") prev();
+});
+
+if (REDUCED){
+  current = 0; renderInstant(0); updateUI();
+} else {
+  setTimeout(replay, 700);
+}
+</script>
+</body>
+</html>

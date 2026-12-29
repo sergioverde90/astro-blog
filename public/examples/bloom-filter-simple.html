@@ -1,0 +1,470 @@
+<!doctype html>
+<!--
+  BLOOM FILTER — the simple figure (16 bits, 3 hashes)
+  A self-contained animated diagram, O'Reilly/DDIA textbook style.
+
+  To embed in an Astro/other blog post: copy this file into e.g. public/,
+  then:
+    <iframe src="/bloom-filter-simple.html" title="How a Bloom filter works"
+            width="100%" style="border:0;height:560px" loading="lazy"></iframe>
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a Bloom Filter Works — a simple example</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400;0,500;0,600;0,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#f4f2ea;
+    --paper-hi:#fbfaf5;
+    --ink:#191713;
+    --gray:#6f6b60;
+    --hair:#c9c4b4;
+    --sans:"Libre Franklin",system-ui,sans-serif;
+    --serif:"Source Serif 4",Georgia,serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:var(--sans);font-size:14px;line-height:1.5;overflow-x:hidden;
+  }
+  /* faint paper grain */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:40;opacity:.5;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.028 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .frame{max-width:860px;margin:0 auto;padding:26px 24px 22px}
+
+  header{border-bottom:2.5px solid var(--ink);padding-bottom:12px;margin-bottom:18px}
+  .overline{
+    font-size:10.5px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:var(--gray);
+    display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  }
+  h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,3.6vw,32px);letter-spacing:-.01em;margin-top:6px}
+  .tag{font-family:var(--serif);font-style:italic;color:var(--gray);font-size:14.5px;margin-top:2px}
+  .tag b{color:var(--ink);font-weight:600}
+
+  .plate{background:var(--paper-hi);border:1.5px solid var(--ink);padding:14px 14px 12px}
+  canvas{display:block;width:100%}
+
+  .result{
+    display:flex;flex-wrap:wrap;align-items:center;gap:7px;
+    font-family:var(--mono);font-size:13px;
+    border-top:1px solid var(--hair);margin-top:8px;padding:9px 2px 2px;min-height:40px;
+  }
+  .result .lbl{color:var(--gray)}
+  .rbit{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border:1.5px solid var(--ink);background:var(--paper-hi);
+    font-weight:600;font-size:13px;
+  }
+  .rbit.on{background:var(--ink);color:var(--paper-hi)}
+  .rbit.miss{outline:2.5px solid var(--ink);outline-offset:1.5px}
+  .result .thus{font-weight:600}
+
+  .caption{
+    font-family:var(--serif);font-style:italic;font-size:13.5px;
+    border-top:1px solid var(--hair);margin-top:8px;padding-top:8px;min-height:38px;
+  }
+  .caption .figno{font-style:normal;font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-right:8px}
+
+  .footnote{
+    font-family:var(--sans);font-size:11.5px;color:var(--gray);line-height:1.55;
+    border-top:1px solid var(--hair);margin-top:8px;padding-top:7px;
+  }
+  .footnote .mark{font-weight:700;color:var(--ink);margin-right:6px}
+
+  .replayrow{display:flex;align-items:center;gap:8px;margin-top:10px}
+  .stepind{
+    font-family:var(--mono);font-size:11px;color:var(--gray);letter-spacing:.1em;
+    margin-right:auto;
+  }
+  .btn{
+    font-family:var(--sans);font-weight:700;font-size:11px;letter-spacing:.12em;
+    background:var(--paper-hi);border:1.5px solid var(--ink);color:var(--ink);
+    padding:8px 14px;cursor:pointer;text-transform:uppercase;
+  }
+  .btn:hover{background:var(--ink);color:var(--paper-hi)}
+  .btn:disabled{opacity:.38;cursor:default;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="frame">
+  <header>
+    <div class="overline">
+      <span>Probabilistic data structures</span>
+      <span>A simple example</span>
+    </div>
+    <h1>How a Bloom Filter Works</h1>
+    <p class="tag">Sixteen bits, three hash functions, two keys stored — and one question answered <b>for certain</b>.</p>
+  </header>
+
+  <div class="plate">
+    <canvas id="cv"></canvas>
+    <div class="result" id="result"><span class="lbl">query result — appears after the last step</span></div>
+    <div class="caption" id="caption"><span class="figno">Fig.</span><span id="captionText"></span></div>
+    <div class="footnote"><span class="mark">**</span>In this example: each box is one hash function's output — the decimal below it is an <b>array index</b>, and the square at that position flips <b>0 → 1</b> (e.g. [1101]₂ = 13 → the square at 13). The key itself is never stored; only these positions remember it.</div>
+  </div>
+
+  <div class="replayrow">
+    <span class="stepind" id="stepInd"></span>
+    <button class="btn" id="prevBtn">◀ Prev</button>
+    <button class="btn" id="nextBtn">Next ▶</button>
+    <button class="btn" id="replayBtn">▶ Replay</button>
+  </div>
+</div>
+
+<noscript><p style="text-align:center;padding:20px">This diagram requires JavaScript.</p></noscript>
+
+<script>
+"use strict";
+/* ============================== the example ============================== */
+const M = 16, K = 3, BS = 4;           // 16 cells, 3 hashes, 4-bit boxes
+const KEY_A = "Alice", KEY_B = "Bob", KEY_Q = "Chris";
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function hash32(str, seed){
+  let h = (0x811c9dc5 ^ seed) >>> 0;
+  for (let i = 0; i < str.length; i++){
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995) >>> 0; h ^= h >>> 16;
+  return h >>> 0;
+}
+function indicesFor(key, salt){
+  const out = [];
+  for (let i = 0; i < K; i++){
+    const v = hash32(key, (salt * 31 + 0x9e3779b1 * (i + 1))) % M;
+    if (!out.includes(v)) out.push(v);
+  }
+  return out;
+}
+// pick hash salts so the figure tells the book's story:
+// the queried key must hit at least one unset bit ("definitely not present")
+const EX = (() => {
+  for (let s = 1; s < 500; s++){
+    const a = indicesFor(KEY_A, s), b = indicesFor(KEY_B, s), q = indicesFor(KEY_Q, s);
+    if (a.length < K || b.length < K || q.length < K) continue;
+    const set = new Set([...a, ...b]);
+    if (q.some(i => !set.has(i))) return { a, b, q };
+  }
+  throw new Error("no salt found");
+})();
+
+const bits = new Uint8Array(M);
+
+/* ============================== dom / canvas ============================== */
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const captionText = document.getElementById("captionText");
+const resultEl = document.getElementById("result");
+
+const INK = "#191713", GRAY = "#6f6b60", HAIR = "#c9c4b4", PAPER_HI = "#fbfaf5";
+const sleep = ms => new Promise(r => setTimeout(r, REDUCED ? Math.min(ms, 50) : ms));
+const PAD = 14, BOX_W = 46, BOX_H = 26, BOX_GAP = 10;
+
+/* layout: two hash rows on top (side by side on wide, stacked on narrow),
+   the register, then the queried key's row underneath */
+let dpr = 1, W = 0, H = 0, cell = 30, pitch = 35, x0 = 0, arrayY = 0;
+let rowA = null, rowB = null, rowQ = null;   // {key, idx, x, y, labelW}
+
+function makeRow(key, idx, x, y){
+  const label = `Hash("${key}")  =`;
+  ctx.font = `500 13px "IBM Plex Mono", monospace`;
+  return { key, idx, x, y, label, labelW: Math.ceil(ctx.measureText(label).width) + 10 };
+}
+function layout(){
+  const w = Math.max(300, cv.parentElement.clientWidth);
+  dpr = window.devicePixelRatio || 1;
+  W = w;
+  const twoAbove = w >= 660;
+  const gap = w < 480 ? 3 : 5;
+  cell = Math.max(16, Math.min(34, Math.floor((w - PAD * 2 - gap * 15) / 16)));
+  pitch = cell + gap;
+  const gridW = 16 * pitch - gap;
+  x0 = Math.round((w - gridW) / 2);
+
+  const rowW = 150 + K * BOX_W + (K - 1) * BOX_GAP;     // label + boxes (approx label width)
+  rowA = makeRow(KEY_A, EX.a, PAD, 16);
+  rowB = twoAbove
+    ? makeRow(KEY_B, EX.b, Math.max(rowA.x + rowA.labelW + K * (BOX_W + BOX_GAP) + 24, w - PAD - rowW), 16)
+    : makeRow(KEY_B, EX.b, PAD, 84);
+  const belowB = twoAbove ? 16 : 84;
+  arrayY = belowB + BOX_H + 92;
+  rowQ = makeRow(KEY_Q, EX.q, PAD, arrayY + pitch - gap + 46);   // register is a single row
+  H = rowQ.y + BOX_H + 46 + PAD;
+
+  cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+  cv.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function cellRect(i){
+  return { x: x0 + (i % 16) * pitch, y: arrayY + ((i / 16) | 0) * pitch, w: cell, h: cell,
+           cx: x0 + (i % 16) * pitch + cell / 2,
+           cy: arrayY + ((i / 16) | 0) * pitch + cell / 2 };
+}
+function rowDots(row){   // origin dots under each index number
+  return row.idx.map((slot, n) => ({
+    x: row.x + row.labelW + n * (BOX_W + BOX_GAP) + BOX_W / 2,
+    y: row.y + BOX_H + 24
+  }));
+}
+new ResizeObserver(() => { if (Math.abs(cv.parentElement.clientWidth - W) > 1) layout(); }).observe(cv.parentElement);
+layout();
+
+/* ============================== drawing ============================== */
+let figNo = 0;
+const rowsVisible = { a: null, b: null, q: null };    // t0 timestamps
+const arrows = [];    // {x0,y0,x1,y1,cx,cy,t0,dur,dashed}
+const cellFx = [];    // {i,t0,dur,kind}
+
+function drawHashRow(row, t0){
+  const alpha = Math.min(1, (performance.now() - t0) / (REDUCED ? 1 : 260));
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = INK;
+  ctx.font = `500 13px "IBM Plex Mono", monospace`;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText(row.label, row.x, row.y + BOX_H / 2);
+  row.idx.forEach((slot, n) => {
+    const bx = row.x + row.labelW + n * (BOX_W + BOX_GAP);
+    ctx.fillStyle = PAPER_HI; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+    ctx.fillRect(bx, row.y, BOX_W, BOX_H);
+    ctx.strokeRect(bx, row.y, BOX_W, BOX_H);
+    const bin = slot.toString(2).padStart(BS, "0");
+    const cw = (BOX_W - 8) / BS;
+    ctx.strokeStyle = HAIR; ctx.lineWidth = 1;
+    ctx.font = `500 13px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = INK; ctx.textAlign = "center";
+    for (let c = 0; c < bin.length; c++){
+      if (c > 0){
+        ctx.beginPath(); ctx.moveTo(bx + 4 + c * cw, row.y + 3); ctx.lineTo(bx + 4 + c * cw, row.y + BOX_H - 3); ctx.stroke();
+      }
+      ctx.fillText(bin[c], bx + 4 + cw * (c + .5), row.y + BOX_H / 2 + 1);
+    }
+    ctx.font = `600 12px "IBM Plex Mono", monospace`;
+    ctx.fillText(String(slot), bx + BOX_W / 2, row.y + BOX_H + 11);
+    ctx.beginPath(); ctx.arc(bx + BOX_W / 2, row.y + BOX_H + 24, 2, 0, 7); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+const bez = (a, c, b, t) => (1-t)*(1-t)*a + 2*(1-t)*t*c + t*t*b;
+
+function draw(now){
+  ctx.clearRect(0, 0, W, H);
+  for (let a = cellFx.length - 1; a >= 0; a--) if (now - cellFx[a].t0 > cellFx[a].dur) cellFx.splice(a, 1);
+
+  /* register */
+  for (let i = 0; i < M; i++){
+    const r = cellRect(i);
+    let fill = bits[i] ? INK : PAPER_HI, lw = 1.2, txt = bits[i] ? "1" : "0", txtCol = bits[i] ? PAPER_HI : INK;
+    const fx = cellFx.find(a => a.i === i);
+    if (fx){
+      const t = (now - fx.t0) / fx.dur;
+      if (fx.kind === "flip" && t < .5){ fill = PAPER_HI; txtCol = INK; txt = "1"; }
+      else if (fx.kind === "scan"){ lw = 1.2 + 2.4 * Math.sin(Math.min(1,t) * Math.PI); }
+    }
+    ctx.fillStyle = fill; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = INK; ctx.lineWidth = lw;
+    ctx.strokeRect(r.x + lw/2, r.y + lw/2, r.w - lw, r.h - lw);
+    ctx.fillStyle = txtCol;
+    ctx.font = `500 ${Math.round(cell * .52)}px "IBM Plex Mono", monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(txt, r.cx, r.cy + 1);
+  }
+  /* index labels: 0, 4, 8, 12 — like the book */
+  ctx.fillStyle = GRAY;
+  ctx.font = `400 10px "IBM Plex Mono", monospace`;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let i = 0; i < M; i += 4){
+    const r = cellRect(i);
+    ctx.fillText(String(i), r.cx, r.y + r.h + 4);
+  }
+
+  /* hash rows */
+  if (rowsVisible.a) drawHashRow(rowA, rowsVisible.a);
+  if (rowsVisible.b) drawHashRow(rowB, rowsVisible.b);
+  if (rowsVisible.q) drawHashRow(rowQ, rowsVisible.q);
+
+  /* arrows */
+  for (const a of arrows){
+    const t = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
+    if (t <= 0) continue;
+    const e = t < .5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2) / 2;
+    ctx.strokeStyle = a.dashed ? GRAY : INK;
+    ctx.lineWidth = a.dashed ? 1.2 : 1.6;
+    ctx.setLineDash(a.dashed ? [5, 4] : []);
+    ctx.beginPath();
+    const STEPS = 26;
+    for (let s = 0; s <= STEPS; s++){
+      const p = Math.min(e, s / STEPS);
+      const x = bez(a.x0, a.cx, a.x1, p), y = bez(a.y0, a.cy, a.y1, p);
+      s === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (e > .92){
+      const x = bez(a.x0, a.cx, a.x1, 1), y = bez(a.y0, a.cy, a.y1, 1);
+      const px = bez(a.x0, a.cx, a.x1, .94), py = bez(a.y0, a.cy, a.y1, .94);
+      const ang = Math.atan2(y - py, x - px);
+      ctx.fillStyle = a.dashed ? GRAY : INK;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 9 * Math.cos(ang - .42), y - 9 * Math.sin(ang - .42));
+      ctx.lineTo(x - 9 * Math.cos(ang + .42), y - 9 * Math.sin(ang + .42));
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(function tick(now){ draw(now); requestAnimationFrame(tick); });
+
+/* ============================== steps (declarative snapshots) ============================== */
+/* Every step is a full figure state. Next animates INTO a step; Prev re-renders
+   the previous snapshot instantly (no undo logic, ever). */
+const RESULT_HTML =
+  `<span class="lbl">Bits at those indexes&nbsp;=</span> ` +
+  EX.q.map(i => {
+    const v = (EX.a.includes(i) || EX.b.includes(i)) ? 1 : 0;
+    return `<span class="rbit${v ? " on" : " miss"}">${v}</span>`;
+  }).join("") +
+  ` &nbsp;<span class="thus">Thus, "${KEY_Q}" is <b>definitely not present</b>.</span>`;
+
+const STEPS = [
+  { cap: `A bloom filter stores nothing but this register — sixteen bits, all zero. Two keys will be fingerprinted into it.`, key: null },
+  { cap: `Add <b>"${KEY_A}"</b>: three hash functions pick three slots, and each flips to 1.`, key: KEY_A, idx: EX.a, dashed: false },
+  { cap: `Add <b>"${KEY_B}"</b>: three more slots flip to 1.`, key: KEY_B, idx: EX.b, dashed: false },
+  { cap: `Now a question: is <b>"${KEY_Q}"</b> in the table? Hash it the same way…`, key: KEY_Q, idx: EX.q, dashed: true },
+  { cap: `A bloom filter gives a fast, probabilistic check on whether a key is in a set — and one dark bit answers <b>"no"</b> for certain.`, key: null, result: true },
+];
+const LAST = STEPS.length - 1;
+let current = -1;
+let runToken = 0;
+
+const stepInd = document.getElementById("stepInd");
+const prevBtn = document.getElementById("prevBtn");
+const nextBtn = document.getElementById("nextBtn");
+
+function setCaptionAt(n){ captionText.innerHTML = ` ${n + 1} — ${STEPS[n].cap}`; }
+function updateUI(){
+  stepInd.textContent = `STEP ${current + 1} / ${STEPS.length}`;
+  prevBtn.disabled = current <= 0;
+  nextBtn.disabled = current >= LAST;
+}
+
+function rowOf(key){ return key === KEY_A ? rowA : key === KEY_B ? rowB : rowQ; }
+function rowKeyOf(key){ return key === KEY_A ? "a" : key === KEY_B ? "b" : "q"; }
+
+function completedArrows(key, idx, dashed){
+  const row = rowOf(key);
+  idx.forEach((slot, n) => {
+    const dots = rowDots(row), d = dots[n], r = cellRect(slot);
+    const y1 = row !== rowQ ? r.y - 4 : r.y + r.h + 4;
+    arrows.push({
+      x0: d.x, y0: d.y, x1: r.cx, y1,
+      cx: (d.x + r.cx) / 2 + (((slot * 7) % 5) - 2) * 14,
+      cy: (d.y + y1) / 2,
+      t0: performance.now() - 5000, dur: 430, dashed
+    });
+  });
+}
+
+function renderInstant(n){
+  bits.fill(0); arrows.length = 0; cellFx.length = 0;
+  rowsVisible.a = n >= 1 ? performance.now() - 5000 : null;
+  rowsVisible.b = n >= 2 ? performance.now() - 5000 : null;
+  rowsVisible.q = n >= 3 ? performance.now() - 5000 : null;
+  if (n >= 1){ EX.a.forEach(i => bits[i] = 1); completedArrows(KEY_A, EX.a, false); }
+  if (n >= 2){ EX.b.forEach(i => bits[i] = 1); completedArrows(KEY_B, EX.b, false); }
+  if (n >= 3) completedArrows(KEY_Q, EX.q, true);
+  resultEl.innerHTML = n >= 4 ? RESULT_HTML : `<span class="lbl">query result — appears after the last step</span>`;
+  setCaptionAt(n);
+}
+
+function fireArrowStep(row, n, slot, dashed, my, setBit){
+  const dots = rowDots(row), d = dots[n], r = cellRect(slot);
+  const y1 = row !== rowQ ? r.y - 4 : r.y + r.h + 4;
+  const a = {
+    x0: d.x, y0: d.y, x1: r.cx, y1,
+    cx: (d.x + r.cx) / 2 + (((slot * 7) % 5) - 2) * 14,
+    cy: (d.y + y1) / 2,
+    t0: performance.now(), dur: REDUCED ? 30 : 430, dashed
+  };
+  arrows.push(a);
+  setTimeout(() => {
+    if (runToken !== my) return;
+    cellFx.push({ i: slot, t0: performance.now(), dur: 560, kind: dashed ? "scan" : "flip" });
+    if (setBit) bits[slot] = 1;              // commit on arrival — the cell never flickers back to 0
+  }, a.dur + (REDUCED ? 0 : 60));
+}
+
+async function animateStep(n, my){
+  renderInstant(n - 1);
+  setCaptionAt(n);
+  const st = STEPS[n];
+  if (st.key){
+    const row = rowOf(st.key);
+    rowsVisible[rowKeyOf(st.key)] = performance.now();
+    await sleep(REDUCED ? 60 : 420);
+    if (runToken !== my) return;
+    let maxEnd = 0;
+    st.idx.forEach((slot, k) => {
+      const delay = k * 230;
+      maxEnd = Math.max(maxEnd, delay + 490);
+      setTimeout(() => {
+        if (runToken !== my) return;
+        fireArrowStep(row, k, slot, st.dashed, my, !st.dashed);
+      }, delay);
+    });
+    await sleep(maxEnd + (REDUCED ? 0 : 60));
+  }
+  if (runToken !== my) return;
+  if (st.result) resultEl.innerHTML = RESULT_HTML;
+}
+
+function next(){
+  if (current >= LAST) return;
+  runToken++;                       // cancels any autoplay in flight
+  current++;
+  updateUI();
+  animateStep(current, runToken);
+}
+function prev(){
+  if (current <= 0) return;
+  runToken++;
+  current--;
+  updateUI();
+  renderInstant(current);
+}
+async function replay(){
+  const my = ++runToken;
+  current = 0; renderInstant(0); updateUI();
+  for (let s = 1; s <= LAST; s++){
+    await sleep(2600); if (runToken !== my) return;
+    current = s; updateUI();
+    await animateStep(s, my); if (runToken !== my) return;
+  }
+}
+
+prevBtn.addEventListener("click", prev);
+nextBtn.addEventListener("click", next);
+document.getElementById("replayBtn").addEventListener("click", replay);
+addEventListener("keydown", e => {
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+  if (e.key === "ArrowRight") next();
+  else if (e.key === "ArrowLeft") prev();
+});
+
+if (REDUCED){
+  current = 0; renderInstant(0); updateUI();
+} else {
+  setTimeout(replay, 700);
+}
+</script>
+</body>
+</html>
